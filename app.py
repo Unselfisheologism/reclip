@@ -21,17 +21,42 @@ def get_cookies_arg():
     return []
 
 
+def get_available_format_ids(url):
+    """Fetch fresh video info and return available format IDs."""
+    cmd = ["yt-dlp", "--no-playlist", "-j", url]
+    cmd += get_cookies_arg()
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if result.returncode != 0:
+            return None
+        info = json.loads(result.stdout)
+        return {f["format_id"] for f in info.get("formats", [])}
+    except Exception:
+        return None
+
+
 def run_download(job_id, url, format_choice, format_id):
     job = jobs[job_id]
     out_template = os.path.join(DOWNLOAD_DIR, f"{job_id}.%(ext)s")
+
+    # Re-fetch video info to validate format is still available
+    valid_format_id = format_id
+    if format_choice == "video" and format_id:
+        available_ids = get_available_format_ids(url)
+        if available_ids is None:
+            # Failed to fetch info, fall back to best
+            valid_format_id = None
+        elif format_id not in available_ids:
+            # Format no longer available, fall back to best
+            valid_format_id = None
 
     cmd = ["yt-dlp", "--no-playlist", "-o", out_template]
     cmd += get_cookies_arg()
 
     if format_choice == "audio":
         cmd += ["-x", "--audio-format", "mp3"]
-    elif format_id:
-        cmd += ["-f", f"{format_id}+bestaudio/best", "--merge-output-format", "mp4"]
+    elif valid_format_id:
+        cmd += ["-f", f"{valid_format_id}+bestaudio/best", "--merge-output-format", "mp4"]
     else:
         cmd += ["-f", "bestvideo+bestaudio/best", "--merge-output-format", "mp4"]
 
